@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PoE2 — Castle War History</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --gold: #c8aa6a; --gold-dim: #8a7448; --bg: #100e0b; --panel: #1a1712; --line: #3a3226;
+    --ezomyte: #4aa8d8; --maraketh: #e0b83f; --karui: #cf4a3c; --attack: #ff5040;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: radial-gradient(1200px 500px at 50% -10%, rgba(200,170,106,.07), transparent 60%), var(--bg);
+    color: #d8cfc0; font-family: Georgia, 'Times New Roman', serif; padding: 16px;
+  }
+  main { max-width: 1100px; margin: 0 auto; }
+  h1 { color: var(--gold); font-size: 22px; letter-spacing: .04em; margin: 0 0 4px; }
+  .muted { color: #9a8f7c; font-size: 13px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); box-shadow: inset 0 0 40px rgba(0,0,0,.55); padding: 14px; margin-top: 14px; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; margin-top: 8px; }
+  .chip { display: inline-block; width: .75em; height: .75em; border-radius: 9999px; border: 1px solid #000; margin-right: .4em; }
+  svg { display: block; width: 100%; height: auto; }
+  .axis { fill: #9a8f7c; font: 11px Georgia, serif; }
+  #feed { list-style: none; margin: 0; padding: 0; font-size: 13.5px; }
+  #feed li { padding: 7px 4px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: baseline; }
+  #feed li:last-child { border-bottom: 0; }
+  #feed time { color: #9a8f7c; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 12px; min-width: 96px; }
+  .cap b { color: var(--gold); }
+  .from { text-decoration: line-through; opacity: .65; }
+  .arrow { opacity: .6; }
+  .siege { color: var(--attack); }
+  .fac { font-weight: bold; }
+  .Ezomyte { color: var(--ezomyte); } .Maraketh { color: var(--maraketh); } .Karui { color: var(--karui); }
+  h2 { color: var(--gold); font-size: 16px; font-weight: normal; letter-spacing: .04em; margin: 0 0 8px; }
+  #status.err { color: var(--attack); }
+  a { color: var(--gold); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Castle War — History</h1>
+  <p class="muted">Conquerors of Wraeclast · <span id="updated">loading…</span> <span id="status"></span> · <a href="../">⚔ live map</a></p>
+
+  <div class="panel">
+    <h2>Territory over time</h2>
+    <svg id="chart" viewBox="0 0 1000 320" role="img" aria-label="Faction territory over time"></svg>
+    <div class="legend">
+      <span><span class="chip" style="background:var(--ezomyte)"></span>Ezomyte <b id="lg-e"></b></span>
+      <span><span class="chip" style="background:var(--maraketh)"></span>Maraketh <b id="lg-m"></b></span>
+      <span><span class="chip" style="background:var(--karui)"></span>Karui <b id="lg-k"></b></span>
+      <span class="muted">contested: <b id="lg-c"></b></span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>War events <span class="muted" id="ev-count"></span></h2>
+    <ul id="feed"></ul>
+  </div>
+</main>
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); try { tg.setHeaderColor('#100e0b'); tg.setBackgroundColor('#100e0b'); } catch (e) {} }
+
+const FACS = [['Ezomyte','e','--ezomyte'],['Maraketh','m','--maraketh'],['Karui','k','--karui']];
+const NS = 'http://www.w3.org/2000/svg';
+const W = 1000, H = 320, PL = 34, PR = 10, PT = 10, PB = 26;
+
+function el(n, at) { const e = document.createElementNS(NS, n); for (const k in at) e.setAttribute(k, at[k]); return e; }
+function fmt(ts) { const d = new Date(ts * 1000); return d.toLocaleString(undefined, {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'}); }
+
+function drawChart(sum) {
+  const svg = document.getElementById('chart'); svg.innerHTML = '';
+  if (sum.length < 2) { svg.appendChild(el('text', {x: W/2, y: H/2, 'text-anchor':'middle', class:'axis'})).textContent = 'not enough snapshots yet'; return; }
+  const t0 = sum[0].ts, t1 = sum[sum.length-1].ts;
+  const sx = t => PL + (t - t0) / Math.max(1, t1 - t0) * (W - PL - PR);
+  const sy = v => H - PB - v / 99 * (H - PT - PB);
+  // grid: y at 25/50/75
+  for (const v of [25, 50, 75]) {
+    svg.appendChild(el('line', {x1: PL, y1: sy(v), x2: W-PR, y2: sy(v), stroke: '#3a3226', 'stroke-width': 1}));
+    const t = el('text', {x: PL-6, y: sy(v)+3, 'text-anchor':'end', class:'axis'}); t.textContent = v; svg.appendChild(t);
+  }
+  // x labels ~6
+  for (let i = 0; i < 6; i++) {
+    const t = t0 + (t1 - t0) * i / 5;
+    const tx = el('text', {x: sx(t), y: H-8, 'text-anchor': i===0?'start':i===5?'end':'middle', class:'axis'});
+    tx.textContent = fmt(t); svg.appendChild(tx);
+  }
+  // stacked areas, fixed order
+  let base = sum.map(() => 0);
+  for (const [fac, key, css] of FACS) {
+    const top = sum.map((s, i) => base[i] + (s[key] || 0));
+    let d = 'M';
+    sum.forEach((s, i) => { d += `${i?'L':''}${sx(s.ts).toFixed(1)},${sy(top[i]).toFixed(1)} `; });
+    for (let i = sum.length - 1; i >= 0; i--) d += `L${sx(sum[i].ts).toFixed(1)},${sy(base[i]).toFixed(1)} `;
+    d += 'Z';
+    svg.appendChild(el('path', {d, fill: `var(${css})`, 'fill-opacity': .85}));
+    base = top;
+  }
+  // contested dots
+  sum.forEach(s => { if (s.c > 0) svg.appendChild(el('circle', {cx: sx(s.ts), cy: 6, r: 2 + s.c, fill: 'var(--attack)', 'fill-opacity': .8})); });
+}
+
+function drawFeed(events) {
+  const feed = document.getElementById('feed'); feed.innerHTML = '';
+  document.getElementById('ev-count').textContent = `(${events.length})`;
+  for (const e of events.slice(-200).reverse()) {
+    const li = document.createElement('li');
+    const time = `<time>${fmt(e.ts)}</time>`;
+    if (e.t === 'capture')
+      li.innerHTML = `${time}<span class="cap">🏰 <b>#${e.castle}</b> <span class="from"><span class="fac ${e.from_faction}">${e.from_faction}</span> ${e.from_account}</span> <span class="arrow">→</span> <span class="fac ${e.to_faction}">${e.to_faction}</span> <b>${e.to_account}</b></span>`;
+    else if (e.t === 'siege_start')
+      li.innerHTML = `${time}<span class="siege">⚔ siege on <b>#${e.castle}</b> · <span class="fac ${e.faction}">${e.faction}</span> ${e.account}</span>`;
+    else if (e.t === 'siege_end')
+      li.innerHTML = `${time}<span>🕊 siege lifted · <b>#${e.castle}</b> <span class="fac ${e.faction}">${e.faction}</span> ${e.account}</span>`;
+    else
+      li.innerHTML = `${time}<span>${e.t} #${e.castle}</span>`;
+    feed.appendChild(li);
+  }
+}
+
+async function load() {
+  const st = document.getElementById('status'); st.classList.remove('err');
+  try {
+    const r = await fetch('data.json?ts=' + Date.now(), {cache: 'no-store'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    drawChart(d.summaries || []);
+    drawFeed(d.events || []);
+    const last = (d.summaries || []).slice(-1)[0] || {};
+    document.getElementById('lg-e').textContent = last.e ?? ''; document.getElementById('lg-m').textContent = last.m ?? '';
+    document.getElementById('lg-k').textContent = last.k ?? ''; document.getElementById('lg-c').textContent = last.c ?? '';
+    document.getElementById('updated').textContent = 'data as of ' + fmt(d.updated);
+  } catch (e) { st.classList.add('err'); st.textContent = ' · ' + e.message; }
+}
+load(); setInterval(load, 600000);
+</script>
+</body>
+</html>
