@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en" data-theme="luxury">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PoE2 — Castle War Map</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@5.5.19/daisyui.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@5.5.19/themes.css">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.2.4/dist/index.global.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  :where(.grid, .flex) > * { min-width: 0; }
+  :where(p, h1, h2, h3, h4, td, th, li, .badge) { overflow-wrap: anywhere; }
+  :where(img, svg) { max-width: 100%; height: auto; }
+
+  :root {
+    --poe-gold: #c8aa6a;
+    --poe-gold-dim: #8a7448;
+    --poe-bg: #100e0b;
+    --poe-panel: #1a1712;
+    --poe-line: #3a3226;
+    --fac-ezomyte: #4aa8d8;
+    --fac-maraketh: #e0b83f;
+    --fac-karui: #cf4a3c;
+    --fac-none: #6b6257;
+    --attack: #ff5040;
+  }
+  html, body { background: var(--poe-bg); }
+  body {
+    font-family: Georgia, 'Times New Roman', serif;
+    color: #d8cfc0;
+    background:
+      radial-gradient(1200px 500px at 50% -10%, rgba(200,170,106,.07), transparent 60%),
+      var(--poe-bg);
+  }
+  .panel {
+    background: var(--poe-panel);
+    border: 1px solid var(--poe-line);
+    box-shadow: inset 0 0 40px rgba(0,0,0,.55);
+  }
+  .gold-title { color: var(--poe-gold); letter-spacing: .04em; }
+  .divider-line { border-top: 1px solid var(--poe-line); }
+  .stat-num { font-variant-numeric: tabular-nums; }
+
+  /* map */
+  #map-wrap { position: relative; }
+  svg#map { display:block; width:100%; height:auto; cursor: crosshair; }
+  .edge { stroke: #57503f; stroke-opacity: .35; stroke-width: 1; }
+  .edge.hl { stroke: var(--poe-gold); stroke-opacity: .95; stroke-width: 2; }
+  .node { cursor: pointer; }
+  .node circle.core { stroke: #000; stroke-width: 1; }
+  .node circle.halo { fill: none; }
+  .node.dim { opacity: .12; pointer-events: none; }
+  .node.sel circle.sel-ring { stroke: var(--poe-gold); stroke-width: 2.5; fill: none; }
+  .attack-ring { fill: none; stroke: var(--attack); stroke-width: 2; }
+  @keyframes pulse { 0% { r: 8; opacity: .95; } 100% { r: 22; opacity: 0; } }
+  .attack-ring.p { animation: pulse 1.4s ease-out infinite; }
+  .maplabel { fill: #9a8f7c; font: 11px Georgia, serif; }
+
+  #tooltip {
+    position: absolute; pointer-events: none; display: none; z-index: 20;
+    background: #0c0a08; border: 1px solid var(--poe-gold-dim);
+    padding: 6px 9px; font-size: 12px; max-width: 240px; line-height: 1.35;
+  }
+
+  .fac-chip { display:inline-block; width:.7em; height:.7em; border-radius:9999px; margin-right:.35em; border:1px solid #000; }
+  .f-Ezomyte  { background: var(--fac-ezomyte); }
+  .f-Maraketh { background: var(--fac-maraketh); }
+  .f-Karui    { background: var(--fac-karui); }
+
+  table#tbl th { cursor: pointer; user-select: none; white-space: nowrap; color: var(--poe-gold); font-weight: normal; letter-spacing:.03em; }
+  table#tbl th:hover { color: #e8d9ae; }
+  table#tbl td, table#tbl th { border-color: var(--poe-line); }
+  table#tbl tr.row-sel { background: rgba(200,170,106,.12); }
+  table#tbl tr { cursor: pointer; }
+  .bar-track { height: 14px; border: 1px solid var(--poe-line); display:flex; background:#0c0a08; }
+  .bar-seg { height:100%; }
+  .kv { display:grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 13px; }
+  .kv dt { color:#9a8f7c; } .kv dd { margin:0; }
+  .adj-btn { border:1px solid var(--poe-line); background:#0c0a08; color:#d8cfc0; padding:2px 8px; font-size:12px; cursor:pointer; }
+  .adj-btn:hover { border-color: var(--poe-gold-dim); }
+  input[type="search"] { background:#0c0a08; border:1px solid var(--poe-line); color:#d8cfc0; padding:4px 10px; font-size:13px; }
+  input[type="search"]:focus { outline:none; border-color: var(--poe-gold-dim); }
+  .chk { accent-color: var(--poe-gold); }
+  .muted { color:#9a8f7c; }
+  .btn-refresh { border:1px solid var(--poe-gold-dim); background:#0c0a08; color:var(--poe-gold); padding:3px 12px; font-size:12px; cursor:pointer; }
+  .btn-refresh:hover { background:#1a1712; }
+  #status.err { color: var(--attack); }
+</style>
+</head>
+<body class="min-h-screen">
+<main class="max-w-[1400px] mx-auto px-4 py-4">
+
+  <!-- header -->
+  <header class="mb-3">
+    <div class="flex items-baseline justify-between flex-wrap gap-2">
+      <h1 class="gold-title text-xl md:text-2xl">The Conquerors of Wraeclast</h1>
+      <button id="refresh" class="btn-refresh" title="re-fetch now">⟳ refresh</button>
+    </div>
+    <p class="muted text-sm mt-1">
+      Snapshot <span id="snap-time" class="stat-num">…</span> ·
+      <span id="total-n" class="stat-num"></span> castles ·
+      <span id="status"></span>
+    </p>
+    <!-- faction tally bar -->
+    <div class="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+      <div id="tally-bar" class="bar-track flex-1 min-w-[260px] max-w-[700px]" aria-label="Castles held by each faction"></div>
+      <div id="tally-legend" class="flex flex-wrap gap-x-4 gap-y-1"></div>
+    </div>
+  </header>
+
+  <!-- controls -->
+  <section class="panel p-3 mb-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm" aria-label="Filters">
+    <span class="gold-title">Filter</span>
+    <label class="flex items-center gap-1.5"><input type="checkbox" class="chk" data-fac="Ezomyte" checked><span class="fac-chip f-Ezomyte"></span>Ezomyte</label>
+    <label class="flex items-center gap-1.5"><input type="checkbox" class="chk" data-fac="Maraketh" checked><span class="fac-chip f-Maraketh"></span>Maraketh</label>
+    <label class="flex items-center gap-1.5"><input type="checkbox" class="chk" data-fac="Karui" checked><span class="fac-chip f-Karui"></span>Karui</label>
+    <label class="flex items-center gap-1.5"><input type="checkbox" class="chk" id="only-attack"> Under attack only</label>
+    <label class="flex items-center gap-1.5"><input type="checkbox" class="chk" id="only-edges" checked> Adjacency links</label>
+    <input type="search" id="search" placeholder="search owner…" class="ml-auto w-40">
+  </section>
+
+  <!-- map + detail -->
+  <section class="grid grid-cols-1 lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)] gap-4 mb-4">
+    <div class="panel p-2" id="map-wrap">
+      <svg id="map" viewBox="0 0 1000 560" role="img" aria-label="Atlas map of castles"></svg>
+      <div id="tooltip"></div>
+      <div class="flex flex-wrap gap-x-6 gap-y-1 px-2 pb-1 pt-2 text-xs muted border-t" style="border-color:var(--poe-line)">
+        <span><b class="text-[#d8cfc0]">size</b> = commanders (log)</span>
+        <span><b class="text-[#d8cfc0]">ring</b> = strength</span>
+        <span><b style="color:var(--attack)">pulse</b> = under attack</span>
+        <span><b class="text-[#d8cfc0]">lines</b> = adjacency</span>
+      </div>
+    </div>
+
+    <aside class="panel p-4" id="detail" aria-live="polite">
+      <div id="detail-empty" class="muted text-sm">
+        <p class="gold-title text-base mb-2">Select a castle</p>
+        <p>Tap any node on the map or any row in the ledger to inspect owner, strength, garrison and neighbours.</p>
+        <hr class="divider-line my-3">
+        <p class="text-xs">Live data via the bot's server-side proxy of <code class="text-[#d8cfc0]">web.poecdn.com/api/endgame-castles</code>, auto-refresh every 60 s.</p>
+      </div>
+      <div id="detail-card" hidden>
+        <div class="flex items-baseline justify-between gap-2">
+          <h2 class="gold-title text-xl" id="d-title"></h2>
+          <span id="d-flags" class="text-xs"></span>
+        </div>
+        <hr class="divider-line my-2">
+        <dl class="kv" id="d-kv"></dl>
+        <hr class="divider-line my-3">
+        <p class="text-xs gold-title mb-1">ADJACENT — siege targets from here</p>
+        <div class="flex flex-wrap gap-1.5" id="d-adj"></div>
+      </div>
+    </aside>
+  </section>
+
+  <!-- table -->
+  <section class="panel p-3">
+    <div class="flex items-baseline justify-between flex-wrap gap-2 mb-2">
+      <h2 class="gold-title text-lg">Castle ledger</h2>
+      <span class="muted text-xs" id="tbl-count"></span>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="table table-sm w-full text-sm" id="tbl">
+        <thead><tr>
+          <th data-k="index">#<span class="sort-ind"></span></th>
+          <th data-k="block_x">Block<span class="sort-ind"></span></th>
+          <th data-k="faction">Faction<span class="sort-ind"></span></th>
+          <th data-k="account">Owner<span class="sort-ind"></span></th>
+          <th data-k="relative_strength">Strength<span class="sort-ind"></span></th>
+          <th data-k="commanders">Cmdr<span class="sort-ind"></span></th>
+          <th data-k="captured">Captured<span class="sort-ind"></span></th>
+          <th data-k="flags">Flags</th>
+        </tr></thead>
+        <tbody id="tbl-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer class="muted text-xs mt-4">
+    poe2bot mini app · proxied public CDN data · <span id="tg-user"></span>
+  </footer>
+</main>
+
+<script id="castle-data" type="application/json">{"data":[{"account":"Dakarien#2335","adjacent_castle_indices":[34,43,68,77],"block_x":-2,"block_y":12,"captured":"2026-12-14T12:56:54Z","commanders":91,"faction":"Ezomyte","flags":{},"index":0,"relative_strength":1},{"account":"My_secret_friend#2885","adjacent_castle_indices":[91,50],"block_x":-8,"block_y":14,"captured":"2026-12-15T01:01:22Z","commanders":10,"faction":"Maraketh","flags":{},"index":1,"relative_strength":0.89012},{"account":"CaptainLance9#7822","adjacent_castle_indices":[9,85,26,67,22],"block_x":7,"block_y":10,"captured":"2026-12-17T04:59:18Z","commanders":35,"faction":"Maraketh","flags":{},"index":2,"relative_strength":1},{"account":"Dsfarblarwaggle#7862","adjacent_castle_indices":[23,90,28,58,45],"block_x":-14,"block_y":3,"captured":"2026-12-16T12:39:34Z","commanders":8,"faction":"Karui","flags":{},"index":3,"relative_strength":0.0486225},{"account":"南南南南#4854","adjacent_castle_indices":[7,93,31,10,42],"block_x":8,"block_y":4,"captured":"2026-12-18T17:03:31Z","commanders":113,"faction":"Maraketh","flags":{},"index":4,"relative_strength":0.752741},{"account":"夜煮雨#5206","adjacent_castle_indices":[82,76,85,67,96,38],"block_x":11,"block_y":13,"captured":"2026-12-16T16:29:43Z","commanders":0,"faction":"Maraketh","flags":{},"index":5,"relative_strength":1},{"account":"1477765249#2749","adjacent_castle_indices":[73,89,12,40],"block_x":-12,"block_y":10,"captured":"2026-12-15T07:39:14Z","commanders":19,"faction":"Ezomyte","flags":{},"index":6,"relative_strength":0.320607},{"account":"ExaltedBlue#5557","adjacent_castle_indices":[4,10,93,8],"block_x":7,"block_y":4,"captured":"2026-12-19T03:18:51Z","commanders":120,"faction":"Maraketh","flags":{},"index":7,"relative_strength":0.923884},{"account":"BigPapy#3502","adjacent_castle_indices":[18,7],"block_x":6,"block_y":1,"captured":"2026-12-15T19:09:29Z","commanders":1551,"faction":"Ezomyte","flags":{},"index":8,"relative_strength":1},{"account":"Chorzo#3240","adjacent_castle_indices":[10,2,26],"block_x":6,"block_y":8,"captured":"2026-12-17T20:20:28Z","commanders":102,"faction":"Maraketh","flags":{},"index":9,"relative_strength":1},{"account":"Roma#0250","adjacent_castle_indices":[9,7,4,75],"block_x":6,"block_y":6,"captured":"2026-12-17T14:31:15Z","commanders":193,"faction":"Maraketh","flags":{},"index":10,"relative_strength":1},{"account":"hongshaorou8888#8391","adjacent_castle_indices":[89,12,91],"block_x":-12,"block_y":14,"captured":"2026-12-15T21:24:49Z","commanders":2,"faction":"Karui","flags":{},"index":11,"relative_strength":0},{"account":"TonEX#0294","adjacent_castle_indices":[89,11,6],"block_x":-13,"block_y":12,"captured":"2026-12-19T14:08:39Z","commanders":3,"faction":"Karui","flags":{},"index":12,"relative_strength":0.934118},{"account":"Lyrthos#5594","adjacent_castle_indices":[22,24,38,67,52,27],"block_x":12,"block_y":9,"captured":"2026-12-19T09:40:16Z","commanders":3,"faction":"Maraketh","flags":{},"index":13,"relative_strength":0.782859},{"account":"club92b#1564","adjacent_castle_indices":[80],"block_x":20,"block_y":2,"captured":"2026-12-15T14:56:14Z","commanders":7,"faction":"Ezomyte","flags":{},"index":14,"relative_strength":1},{"account":"Lundburgerr#2638","adjacent_castle_indices":[72],"block_x":14,"block_y":0,"captured":"2026-12-14T03:46:38Z","commanders":11,"faction":"Maraketh","flags":{},"index":15,"relative_strength":1},{"account":"mode_core#7253","adjacent_castle_indices":[50,32,81],"block_x":-10,"block_y":18,"captured":"2026-12-15T12:39:43Z","commanders":4,"faction":"Maraketh","flags":{},"index":16,"relative_strength":1},{"account":"DongQuong#5114","adjacent_castle_indices":[61],"block_x":-16,"block_y":14,"captured":"2026-12-15T20:50:19Z","commanders":3,"faction":"Ezomyte","flags":{},"index":17,"relative_strength":1},{"account":"顾锦#3983","adjacent_castle_indices":[8],"block_x":4,"block_y":2,"captured":"2026-12-13T07:46:27Z","commanders":12358,"faction":"Ezomyte","flags":{},"index":18,"relative_strength":1},{"account":"xdwnl#7620","adjacent_castle_indices":[45,51],"block_x":-17,"block_y":1,"captured":"2026-12-15T00:09:49Z","commanders":16,"faction":"Ezomyte","flags":{},"index":19,"relative_strength":0.432522},{"account":"YourSupportSucks#2194","adjacent_castle_indices":[54,51,78,39],"block_x":-22,"block_y":2,"captured":"2026-12-19T16:45:35Z","commanders":0,"faction":"Maraketh","flags":{},"index":20,"relative_strength":0.955637},{"account":"키안세르#5047","adjacent_castle_indices":[56,34,60],"block_x":-5,"block_y":10,"captured":"2026-12-14T05:40:58Z","commanders":93,"faction":"Ezomyte","flags":{},"index":21,"relative_strength":1},{"account":"Cloakin#9634","adjacent_castle_indices":[13,67,27,85,2],"block_x":10,"block_y":9,"captured":"2026-12-18T04:18:31Z","commanders":4,"faction":"Maraketh","flags":{},"index":22,"relative_strength":0.873976},{"account":"qq476660737#0667","adjacent_castle_indices":[90,95,63,3,66],"block_x":-11,"block_y":3,"captured":"2026-12-16T04:34:34Z","commanders":19,"faction":"Karui","flags":{},"index":23,"relative_strength":0},{"account":"lazykilla123#5042","adjacent_castle_indices":[52,13,53,27,42,46],"block_x":13,"block_y":7,"captured":"2026-12-17T18:03:47Z","commanders":12,"faction":"Karui","flags":{},"index":24,"relative_strength":0},{"account":"syilll#6955","adjacent_castle_indices":[33,81,71,49,86],"block_x":-5,"block_y":20,"captured":"2026-12-19T15:26:24Z","commanders":0,"faction":"Ezomyte","flags":{},"index":25,"relative_strength":0.917319},{"account":"Ghazzy#0404","adjacent_castle_indices":[2,9,55],"block_x":4,"block_y":10,"captured":"2026-12-18T05:24:28Z","commanders":66,"faction":"Maraketh","flags":{},"index":26,"relative_strength":0.814316},{"account":"dyznutz91#5555","adjacent_castle_indices":[42,53,24,22,13,52],"block_x":11,"block_y":6,"captured":"2026-12-19T06:23:02Z","commanders":27,"faction":"Ezomyte","flags":{},"index":27,"relative_strength":0.525816},{"account":"Dsfarblarwaggle#7862","adjacent_castle_indices":[70,58,45,3,97],"block_x":-16,"block_y":5,"captured":"2026-12-16T09:25:54Z","commanders":3,"faction":"Karui","flags":{},"index":28,"relative_strength":0},{"account":"T0m#2936","adjacent_castle_indices":[99,84,41],"block_x":17,"block_y":11,"captured":"2026-12-17T17:13:22Z","commanders":4,"faction":"Ezomyte","flags":{"UnderAttack":true},"index":29,"relative_strength":0.260145},{"account":"SensaçãoDeDesespero#4682","adjacent_castle_indices":[62,59,63,57,95,79],"block_x":-6,"block_y":4,"captured":"2026-12-13T10:08:09Z","commanders":252,"faction":"Karui","flags":{},"index":30,"relative_strength":1},{"account":"defnothg#7069","adjacent_castle_indices":[93,4,42],"block_x":10,"block_y":2,"captured":"2026-12-19T17:08:44Z","commanders":1,"faction":"Maraketh","flags":{},"index":31,"relative_strength":0.993063},{"account":"Irony#5139","adjacent_castle_indices":[16,50],"block_x":-11,"block_y":19,"captured":"2026-12-16T05:29:21Z","commanders":4,"faction":"Maraketh","flags":{},"index":32,"relative_strength":1},{"account":"My_secret_friend#2885","adjacent_castle_indices":[25,81,71,49],"block_x":-5,"block_y":18,"captured":"2026-12-14T09:41:41Z","commanders":5,"faction":"Maraketh","flags":{},"index":33,"relative_strength":0.794912},{"account":"techno_wizard#4666","adjacent_castle_indices":[0,21],"block_x":-4,"block_y":12,"captured":"2026-12-19T18:27:43Z","commanders":0,"faction":"Ezomyte","flags":{},"index":34,"relative_strength":1},{"account":"strujax#4239","adjacent_castle_indices":[83,87,74,65,88],"block_x":7,"block_y":15,"captured":"2026-12-19T12:33:35Z","commanders":2,"faction":"Maraketh","flags":{},"index":35,"relative_strength":0.970126},{"account":"Lyrthos#5594","adjacent_castle_indices":[88,76],"block_x":12,"block_y":17,"captured":"2026-12-15T23:01:05Z","commanders":1,"faction":"Maraketh","flags":{},"index":36,"relative_strength":0.654423},{"account":"AsterixLeGaulois#3480","adjacent_castle_indices":[77,44,49],"block_x":0,"block_y":17,"captured":"2026-12-18T13:22:35Z","commanders":16,"faction":"Ezomyte","flags":{},"index":37,"relative_strength":0.888925},{"account":"Lyrthos#5594","adjacent_castle_indices":[96,82,13,5,67],"block_x":13,"block_y":11,"captured":"2026-12-14T09:57:40Z","commanders":4,"faction":"Maraketh","flags":{},"index":38,"relative_strength":0.697004},{"account":"wy522019458#3135","adjacent_castle_indices":[94,78,20,51],"block_x":-21,"block_y":4,"captured":"2026-12-16T03:11:42Z","commanders":6,"faction":"Ezomyte","flags":{},"index":39,"relative_strength":0.427311},{"account":"Glacix#3189","adjacent_castle_indices":[47,58,6],"block_x":-15,"block_y":9,"captured":"2026-12-18T08:27:29Z","commanders":1,"faction":"Karui","flags":{},"index":40,"relative_strength":0.48863},{"account":"1unax#7887","adjacent_castle_indices":[99,46,29,52],"block_x":17,"block_y":8,"captured":"2026-12-19T15:40:32Z","commanders":1,"faction":"Maraketh","flags":{},"index":41,"relative_strength":0.93307},{"account":"Kajean#2088","adjacent_castle_indices":[53,27,24,93,31,4,52],"block_x":11,"block_y":5,"captured":"2026-12-19T04:05:09Z","commanders":27,"faction":"Ezomyte","flags":{},"index":42,"relative_strength":0.351588},{"account":"키안세르#5047","adjacent_castle_indices":[68,0,55,48],"block_x":-1,"block_y":10,"captured":"2026-12-13T15:58:19Z","commanders":182,"faction":"Ezomyte","flags":{},"index":43,"relative_strength":1},{"account":"Mooshii89#4708","adjacent_castle_indices":[49,37,86,71,69],"block_x":0,"block_y":19,"captured":"2026-12-19T05:47:33Z","commanders":10,"faction":"Maraketh","flags":{},"index":44,"relative_strength":0.446341},{"account":"DoTeXiC#3871","adjacent_castle_indices":[19,70,28,78,3,51],"block_x":-17,"block_y":3,"captured":"2026-12-19T08:37:35Z","commanders":6,"faction":"Maraketh","flags":{},"index":45,"relative_strength":0.6123},{"account":"poogf02#7956","adjacent_castle_indices":[41,52,24],"block_x":16,"block_y":6,"captured":"2026-12-19T08:22:54Z","commanders":3,"faction":"Maraketh","flags":{},"index":46,"relative_strength":0.779204},{"account":"qw101023#9234","adjacent_castle_indices":[40,61],"block_x":-16,"block_y":10,"captured":"2026-12-16T15:18:55Z","commanders":7,"faction":"Ezomyte","flags":{},"index":47,"relative_strength":0.685775},{"account":"ZHANGYE#7735","adjacent_castle_indices":[55,68,75,43],"block_x":1,"block_y":8,"captured":"2026-12-14T01:58:37Z","commanders":423,"faction":"Ezomyte","flags":{},"index":48,"relative_strength":0.801632},{"account":"x359x_JJJJ#0373","adjacent_castle_indices":[71,44,86,37,33,25],"block_x":-2,"block_y":19,"captured":"2026-12-19T07:13:31Z","commanders":4,"faction":"Ezomyte","flags":{},"index":49,"relative_strength":0.62986},{"account":"Alexarazi#2557","adjacent_castle_indices":[16,81,32,91,1],"block_x":-9,"block_y":17,"captured":"2026-12-17T10:01:18Z","commanders":2,"faction":"Maraketh","flags":{},"index":50,"relative_strength":1},{"account":"YourSupportSucks#2194","adjacent_castle_indices":[54,78,20,19,39,45],"block_x":-20,"block_y":1,"captured":"2026-12-19T08:57:31Z","commanders":4,"faction":"Maraketh","flags":{},"index":51,"relative_strength":0.580315},{"account":"ViRaim2#0559","adjacent_castle_indices":[24,46,53,13,27,41,42],"block_x":14,"block_y":7,"captured":"2026-12-19T18:04:38Z","commanders":0,"faction":"Maraketh","flags":{},"index":52,"relative_strength":0.98406},{"account":"RoyalPanda#2472","adjacent_castle_indices":[42,27,24,52],"block_x":12,"block_y":5,"captured":"2026-12-19T14:40:45Z","commanders":2,"faction":"Ezomyte","flags":{},"index":53,"relative_strength":0.94215},{"account":"dh4385826#5373","adjacent_castle_indices":[20,51,78],"block_x":-22,"block_y":1,"captured":"2026-12-15T03:20:07Z","commanders":2,"faction":"Ezomyte","flags":{},"index":54,"relative_strength":0.404381},{"account":"키안세르#5047","adjacent_castle_indices":[48,43,68,26],"block_x":1,"block_y":10,"captured":"2026-12-14T02:44:02Z","commanders":159,"faction":"Ezomyte","flags":{},"index":55,"relative_strength":1},{"account":"키안세르#5047","adjacent_castle_indices":[21,57,60],"block_x":-6,"block_y":9,"captured":"2026-12-13T14:26:00Z","commanders":142,"faction":"Ezomyte","flags":{},"index":56,"relative_strength":1},{"account":"南南南南#4854","adjacent_castle_indices":[56,64,59,30,60],"block_x":-7,"block_y":7,"captured":"2026-12-19T10:19:03Z","commanders":86,"faction":"Maraketh","flags":{},"index":57,"relative_strength":0.630309},{"account":"Dsfarblarwaggle#7862","adjacent_castle_indices":[28,66,40,70,3],"block_x":-14,"block_y":6,"captured":"2026-12-17T18:26:43Z","commanders":4,"faction":"Karui","flags":{},"index":58,"relative_strength":0.244643},{"account":"SensaçãoDeDesespero#4682","adjacent_castle_indices":[63,64,30,95,57,62],"block_x":-8,"block_y":5,"captured":"2026-12-13T12:44:28Z","commanders":34,"faction":"Karui","flags":{},"index":59,"relative_strength":0},{"account":"haohao#2227","adjacent_castle_indices":[56,73,21,57],"block_x":-8,"block_y":10,"captured":"2026-12-14T04:21:13Z","commanders":36,"faction":"Ezomyte","flags":{},"index":60,"relative_strength":0.787199},{"account":"DongQuong#5114","adjacent_castle_indices":[47,17],"block_x":-18,"block_y":12,"captured":"2026-12-15T19:26:57Z","commanders":4,"faction":"Ezomyte","flags":{},"index":61,"relative_strength":1},{"account":"ChipperW#6121","adjacent_castle_indices":[30,59,98,95,92,63],"block_x":-6,"block_y":3,"captured":"2026-12-14T21:44:41Z","commanders":326,"faction":"Karui","flags":{},"index":62,"relative_strength":0.19493},{"account":"SensaçãoDeDesespero#4682","adjacent_castle_indices":[95,59,64,23,30,62,98],"block_x":-9,"block_y":4,"captured":"2026-12-13T22:34:15Z","commanders":33,"faction":"Karui","flags":{},"index":63,"relative_strength":0},{"account":"Anvil#9529","adjacent_castle_indices":[59,63,57,66,73,95],"block_x":-9,"block_y":6,"captured":"2026-12-19T09:10:40Z","commanders":68,"faction":"Ezomyte","flags":{},"index":64,"relative_strength":0.579022},{"account":"Lyrthos#5594","adjacent_castle_indices":[87,88,83,35],"block_x":8,"block_y":18,"captured":"2026-12-18T10:33:32Z","commanders":5,"faction":"Maraketh","flags":{},"index":65,"relative_strength":0.570193},{"account":"NZNathan#2004","adjacent_castle_indices":[58,64,23],"block_x":-12,"block_y":6,"captured":"2026-12-19T09:07:10Z","commanders":4,"faction":"Karui","flags":{},"index":66,"relative_strength":0.952921},{"account":"夜煮雨#5206","adjacent_castle_indices":[85,22,5,13,82,2,38],"block_x":10,"block_y":11,"captured":"2026-12-17T04:18:05Z","commanders":6,"faction":"Maraketh","flags":{},"index":67,"relative_strength":0.922913},{"account":"키안세르#5047","adjacent_castle_indices":[43,48,55,0],"block_x":-1,"block_y":9,"captured":"2026-12-13T15:27:04Z","commanders":186,"faction":"Ezomyte","flags":{},"index":68,"relative_strength":1},{"account":"visionpepela#5207","adjacent_castle_indices":[44],"block_x":3,"block_y":19,"captured":"2026-12-14T23:28:13Z","commanders":13,"faction":"Ezomyte","flags":{},"index":69,"relative_strength":0.863709},{"account":"zhenya_unbegaun#4090","adjacent_castle_indices":[28,97,45,58,94],"block_x":-17,"block_y":5,"captured":"2026-12-19T14:06:00Z","commanders":2,"faction":"Ezomyte","flags":{},"index":70,"relative_strength":0.889091},{"account":"ViRaim2#0559","adjacent_castle_indices":[86,49,25,44,33],"block_x":-3,"block_y":20,"captured":"2026-12-19T18:00:05Z","commanders":0,"faction":"Maraketh","flags":{},"index":71,"relative_strength":0.986705},{"account":"Lundburgerr#2638","adjacent_castle_indices":[15],"block_x":15,"block_y":3,"captured":"2026-12-14T11:22:57Z","commanders":15,"faction":"Maraketh","flags":{},"index":72,"relative_strength":1},{"account":"sụnginvoo#4627","adjacent_castle_indices":[6,60,64],"block_x":-10,"block_y":9,"captured":"2026-12-14T17:19:25Z","commanders":38,"faction":"Ezomyte","flags":{},"index":73,"relative_strength":1},{"account":"c74526#2712","adjacent_castle_indices":[35,87,83],"block_x":5,"block_y":15,"captured":"2026-12-14T12:08:52Z","commanders":15,"faction":"Ezomyte","flags":{},"index":74,"relative_strength":0.874435},{"account":"Ghazzy#0404","adjacent_castle_indices":[48,10],"block_x":3,"block_y":6,"captured":"2026-12-17T18:51:50Z","commanders":985,"faction":"Maraketh","flags":{},"index":75,"relative_strength":1},{"account":"Lyrthos#5594","adjacent_castle_indices":[5,82,88,85,96,83,36],"block_x":11,"block_y":14,"captured":"2026-12-19T02:32:34Z","commanders":1,"faction":"Maraketh","flags":{},"index":76,"relative_strength":1},{"account":"Dakarien#2335","adjacent_castle_indices":[37,0],"block_x":-1,"block_y":15,"captured":"2026-12-14T15:41:05Z","commanders":28,"faction":"Ezomyte","flags":{},"index":77,"relative_strength":1},{"account":"zhenya_unbegaun#4090","adjacent_castle_indices":[39,94,51,20,54,45],"block_x":-20,"block_y":3,"captured":"2026-12-19T06:08:07Z","commanders":2,"faction":"Ezomyte","flags":{},"index":78,"relative_strength":0.834583},{"account":"Amirprecrasen#2071","adjacent_castle_indices":[14],"block_x":21,"block_y":4,"captured":"2026-12-15T12:44:12Z","commanders":4,"faction":"Ezomyte","flags":{},"index":80,"relative_strength":1},{"account":"My_secret_friend#2885","adjacent_castle_indices":[25,33,16,50],"block_x":-7,"block_y":19,"captured":"2026-12-14T10:30:03Z","commanders":3,"faction":"Maraketh","flags":{},"index":81,"relative_strength":0.987904},{"account":"Lyrthos#5594","adjacent_castle_indices":[5,76,96,38,67,85],"block_x":12,"block_y":13,"captured":"2026-12-16T11:03:06Z","commanders":1,"faction":"Maraketh","flags":{},"index":82,"relative_strength":0.837265},{"account":"Lyrthos#5594","adjacent_castle_indices":[35,87,88,65,74,76,85],"block_x":8,"block_y":15,"captured":"2026-12-18T19:33:44Z","commanders":3,"faction":"Maraketh","flags":{},"index":83,"relative_strength":0.483514},{"account":"rrafaa#5558","adjacent_castle_indices":[29,96],"block_x":17,"block_y":13,"captured":"2026-12-17T00:57:35Z","commanders":4,"faction":"Ezomyte","flags":{},"index":84,"relative_strength":0.509379},{"account":"Lyrthos#5594","adjacent_castle_indices":[67,5,76,2,82,22,83],"block_x":9,"block_y":12,"captured":"2026-12-17T07:38:42Z","commanders":9,"faction":"Maraketh","flags":{},"index":85,"relative_strength":0.659629},{"account":"유미엘#2065","adjacent_castle_indices":[71,49,44,25],"block_x":-2,"block_y":21,"captured":"2026-12-17T14:31:45Z","commanders":2,"faction":"Karui","flags":{},"index":86,"relative_strength":0},{"account":"seelli#1934","adjacent_castle_indices":[65,35,83,88,74],"block_x":7,"block_y":17,"captured":"2026-12-19T11:44:13Z","commanders":1,"faction":"Maraketh","flags":{},"index":87,"relative_strength":0.957778},{"account":"Lyrthos#5594","adjacent_castle_indices":[83,36,76,65,87,35],"block_x":10,"block_y":16,"captured":"2026-12-18T08:28:47Z","commanders":3,"faction":"Maraketh","flags":{},"index":88,"relative_strength":0.381225},{"account":"QueenNeferpitou#4028","adjacent_castle_indices":[12,11,6],"block_x":-12,"block_y":12,"captured":"2026-12-17T05:17:49Z","commanders":11,"faction":"Ezomyte","flags":{},"index":89,"relative_strength":0.753084},{"account":"zhenya_unbegaun#4090","adjacent_castle_indices":[23,3],"block_x":-12,"block_y":1,"captured":"2026-12-18T23:33:36Z","commanders":56,"faction":"Ezomyte","flags":{},"index":90,"relative_strength":0.803292},{"account":"sd7539512011#4217","adjacent_castle_indices":[1,11,50],"block_x":-9,"block_y":14,"captured":"2026-12-17T17:40:55Z","commanders":7,"faction":"Maraketh","flags":{},"index":91,"relative_strength":0.786569},{"account":"postyour#4429","adjacent_castle_indices":[62,98],"block_x":-5,"block_y":0,"captured":"2026-12-13T15:50:10Z","commanders":2766,"faction":"Maraketh","flags":{},"index":92,"relative_strength":1},{"account":"南南南南#4854","adjacent_castle_indices":[31,4,7,42],"block_x":9,"block_y":3,"captured":"2026-12-18T19:35:31Z","commanders":67,"faction":"Maraketh","flags":{},"index":93,"relative_strength":0.70507},{"account":"DongQuong#5114","adjacent_castle_indices":[39,78,97,70],"block_x":-20,"block_y":5,"captured":"2026-12-15T19:55:06Z","commanders":4,"faction":"Ezomyte","flags":{},"index":94,"relative_strength":0.253024},{"account":"Becoul#8922","adjacent_castle_indices":[63,59,98,23,62,30,64],"block_x":-9,"block_y":3,"captured":"2026-12-19T06:34:16Z","commanders":5,"faction":"Karui","flags":{},"index":95,"relative_strength":0.900299},{"account":"Lyrthos#5594","adjacent_castle_indices":[82,38,5,84,76],"block_x":14,"block_y":13,"captured":"2026-12-14T07:06:09Z","commanders":371,"faction":"Maraketh","flags":{},"index":96,"relative_strength":1},{"account":"propercent1#1322","adjacent_castle_indices":[70,28,94],"block_x":-18,"block_y":7,"captured":"2026-12-15T03:32:59Z","commanders":516,"faction":"Ezomyte","flags":{},"index":97,"relative_strength":1},{"account":"Davexyz#4989","adjacent_castle_indices":[95,62,92,63],"block_x":-8,"block_y":1,"captured":"2026-12-19T14:32:58Z","commanders":106,"faction":"Maraketh","flags":{},"index":98,"relative_strength":0.900336},{"account":"Agresssorpross#6715","adjacent_castle_indices":[41,29],"block_x":18,"block_y":9,"captured":"2026-12-15T11:51:23Z","commanders":247,"faction":"Karui","flags":{},"index":99,"relative_strength":1}],"meta":{"last_update":"2026-12-19T18:31:58Z"}}</script>
+<script>
+/* ---------- Telegram Mini App glue ---------- */
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) {
+  tg.ready(); tg.expand();
+  try {
+    tg.setHeaderColor('#100e0b'); tg.setBackgroundColor('#100e0b');
+    if (tg.MainButton) {
+      tg.MainButton.text = '⟳ Refresh data';
+      tg.MainButton.color = '#c8aa6a'; tg.MainButton.textColor = '#100e0b';
+      tg.MainButton.show();
+      tg.MainButton.onClick(() => load(true));
+    }
+    const u = tg.initDataUnsafe && tg.initDataUnsafe.user;
+    if (u) document.getElementById('tg-user').textContent = 'for ' + (u.username ? '@'+u.username : u.first_name || 'you');
+  } catch (e) { /* older clients */ }
+} else {
+  document.getElementById('tg-user').textContent = 'opened outside Telegram (fine on LAN)';
+}
+
+/* ---------- data ---------- */
+// GitHub Pages mode: the snapshot pusher embeds JSON into #castle-data; if present,
+// the page is fully static and never calls /api/castles.
+const EMB = document.getElementById('castle-data');
+const EMBEDDED = (EMB && EMB.textContent.trim()) ? JSON.parse(EMB.textContent) : null;
+let DOC = null, CASTLES = [], byIdx = {};
+let selected = null;
+let sortKey = 'relative_strength', sortDir = -1;
+const FAC_COLORS = {};
+function getVar(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+['Ezomyte','Maraketh','Karui'].forEach(f => FAC_COLORS[f] = getVar('--fac-' + f.toLowerCase()));
+
+async function load(force) {
+  const st = document.getElementById('status');
+  if (EMBEDDED && !force) {
+    DOC = EMBEDDED;
+    CASTLES = DOC.data;
+    CASTLES.forEach(c => {
+      c.flags = !c.flags ? [] : Array.isArray(c.flags) ? c.flags : Object.keys(c.flags).filter(k => c.flags[k]);
+    });
+    byIdx = Object.fromEntries(CASTLES.map(c => [c.index, c]));
+    buildTally(); buildMap(); applyFilters();
+    st.textContent = 'static snapshot (rebuilt every ~10 min)';
+    return;
+  }
+  st.classList.remove('err'); st.textContent = 'loading…';
+  try {
+    const r = await fetch('/api/castles' + (force ? '?fresh=1' : ''), {cache: 'no-store'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    DOC = await r.json();
+    CASTLES = DOC.data;
+    CASTLES.forEach(c => {
+      c.flags = !c.flags ? [] : Array.isArray(c.flags) ? c.flags : Object.keys(c.flags).filter(k => c.flags[k]);
+    });
+    byIdx = Object.fromEntries(CASTLES.map(c => [c.index, c]));
+    buildTally(); buildMap(); applyFilters();
+    const keep = selected; selected = null;
+    if (keep != null && byIdx[keep]) select(keep);
+    st.textContent = 'live · fetched ' + new Date().toLocaleTimeString();
+  } catch (e) {
+    st.classList.add('err');
+    st.textContent = 'fetch failed: ' + e.message + (CASTLES.length ? ' (showing last good data)' : '');
+  }
+}
+
+/* ---------- header tally ---------- */
+function buildTally() {
+  const t = DOC.meta && DOC.meta.last_update || '?';
+  document.getElementById('snap-time').textContent = t.replace('T',' ').replace('Z',' UTC');
+  document.getElementById('total-n').textContent = CASTLES.length;
+  const counts = {};
+  CASTLES.forEach(c => counts[c.faction] = (counts[c.faction]||0)+1);
+  const bar = document.getElementById('tally-bar'), leg = document.getElementById('tally-legend');
+  bar.innerHTML = ''; leg.innerHTML = '';
+  const order = Object.entries(counts).sort((a,b)=>b[1]-a[1]);
+  for (const [f,n] of order) {
+    const seg = document.createElement('div');
+    seg.className = 'bar-seg';
+    seg.style.width = (100*n/CASTLES.length)+'%';
+    seg.style.background = FAC_COLORS[f] || 'var(--fac-none)';
+    seg.title = f+': '+n;
+    bar.appendChild(seg);
+    const s = document.createElement('span');
+    s.innerHTML = `<span class="fac-chip f-${f}"></span><b class="stat-num">${n}</b> ${f}`;
+    leg.appendChild(s);
+  }
+}
+
+/* ---------- map ---------- */
+const svg = document.getElementById('map');
+const NS = 'http://www.w3.org/2000/svg';
+const X0=-23, X1=22, Y0=-1, Y1=22;
+const MW=1000, MH=560, PAD=34;
+const sx = x => PAD + (x - X0) / (X1 - X0) * (MW - 2*PAD);
+const sy = y => MH - PAD - (y - Y0) / (Y1 - Y0) * (MH - 2*PAD);
+const rad = c => 4.5 + 3.1 * Math.log10(1 + c.commanders);
+let edgeEls = [], nodeEls = {};
+
+function buildMap() {
+  svg.innerHTML = ''; edgeEls = []; nodeEls = {};
+  const edgesG = document.createElementNS(NS,'g');
+  const edgeSeen = new Set();
+  for (const c of CASTLES) for (const a of c.adjacent_castle_indices) {
+    const key = Math.min(c.index,a)+'-'+Math.max(c.index,a);
+    if (edgeSeen.has(key)) continue; edgeSeen.add(key);
+    const o = byIdx[a]; if (!o) continue;
+    const ln = document.createElementNS(NS,'line');
+    ln.setAttribute('x1', sx(c.block_x)); ln.setAttribute('y1', sy(c.block_y));
+    ln.setAttribute('x2', sx(o.block_x)); ln.setAttribute('y2', sy(o.block_y));
+    ln.setAttribute('class','edge');
+    ln.dataset.a = c.index; ln.dataset.b = a;
+    edgesG.appendChild(ln); edgeEls.push(ln);
+  }
+  svg.appendChild(edgesG);
+  for (let gx=-20; gx<=20; gx+=10) {
+    const t = document.createElementNS(NS,'text');
+    t.setAttribute('x', sx(gx)); t.setAttribute('y', MH-8);
+    t.setAttribute('text-anchor','middle'); t.setAttribute('class','maplabel');
+    t.textContent = 'x '+gx; svg.appendChild(t);
+  }
+  for (let gy=0; gy<=20; gy+=5) {
+    const t = document.createElementNS(NS,'text');
+    t.setAttribute('x', 8); t.setAttribute('y', sy(gy)+3);
+    t.setAttribute('class','maplabel');
+    t.textContent = 'y '+gy; svg.appendChild(t);
+  }
+  const nodesG = document.createElementNS(NS,'g');
+  svg.appendChild(nodesG);
+  for (const c of CASTLES) {
+    const g = document.createElementNS(NS,'g');
+    g.setAttribute('class','node'); g.dataset.idx = c.index;
+    const cx = sx(c.block_x), cy = sy(c.block_y), r = rad(c);
+    const title = document.createElementNS(NS,'title');
+    title.textContent = `#${c.index} ${c.faction} · ${c.account} · str ${c.relative_strength.toFixed(2)} · ${c.commanders} cmdr`;
+    g.appendChild(title);
+    const halo = document.createElementNS(NS,'circle');
+    halo.setAttribute('cx',cx); halo.setAttribute('cy',cy); halo.setAttribute('r', r+3.5);
+    halo.setAttribute('class','halo');
+    halo.setAttribute('stroke', FAC_COLORS[c.faction] || 'var(--fac-none)');
+    halo.setAttribute('stroke-width', 1 + 2.5*c.relative_strength);
+    halo.setAttribute('stroke-opacity', 0.15 + 0.75*c.relative_strength);
+    g.appendChild(halo);
+    const core = document.createElementNS(NS,'circle');
+    core.setAttribute('cx',cx); core.setAttribute('cy',cy); core.setAttribute('r', r);
+    core.setAttribute('class','core');
+    core.setAttribute('fill', FAC_COLORS[c.faction] || 'var(--fac-none)');
+    g.appendChild(core);
+    if (c.flags.includes('UnderAttack')) {
+      const ar = document.createElementNS(NS,'circle');
+      ar.setAttribute('cx',cx); ar.setAttribute('cy',cy); ar.setAttribute('r',8);
+      ar.setAttribute('class','attack-ring p');
+      g.appendChild(ar);
+    }
+    if (c.flags.includes('BloodMoon')) {
+      const bm = document.createElementNS(NS,'text');
+      bm.setAttribute('x',cx); bm.setAttribute('y', cy - r - 6);
+      bm.setAttribute('text-anchor','middle'); bm.setAttribute('fill','#b06adf'); bm.setAttribute('font-size','13');
+      bm.textContent='☾'; g.appendChild(bm);
+    }
+    const sel = document.createElementNS(NS,'circle');
+    sel.setAttribute('cx',cx); sel.setAttribute('cy',cy); sel.setAttribute('r', r+7);
+    sel.setAttribute('class','sel-ring'); sel.setAttribute('fill','none'); sel.setAttribute('stroke','none');
+    g.appendChild(sel);
+    g.addEventListener('mousemove', e => showTip(e, c));
+    g.addEventListener('mouseleave', hideTip);
+    g.addEventListener('click', () => select(c.index));
+    nodesG.appendChild(g);
+    nodeEls[c.index] = g;
+  }
+}
+
+/* tooltip */
+const tip = document.getElementById('tooltip');
+const wrap = document.getElementById('map-wrap');
+function showTip(e, c){
+  const rect = wrap.getBoundingClientRect();
+  tip.style.display='block';
+  tip.innerHTML = `<b style="color:${FAC_COLORS[c.faction]}">#${c.index} ${c.faction}</b><br>${c.account}<br>`+
+    `str <b class="stat-num">${c.relative_strength.toFixed(2)}</b> · <span class="stat-num">${c.commanders}</span> cmdr`+
+    (c.flags.length?`<br><span style="color:var(--attack)">${c.flags.join(', ')}</span>`:'');
+  let x = e.clientX - rect.left + 14, y = e.clientY - rect.top + 10;
+  if (x > rect.width - 250) x -= 264;
+  tip.style.left = x+'px'; tip.style.top = y+'px';
+}
+function hideTip(){ tip.style.display='none'; }
+
+/* ---------- detail ---------- */
+function fmtTime(iso){
+  const d = new Date(iso);
+  return d.toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+}
+function select(idx){
+  selected = (selected === idx) ? null : idx;
+  document.querySelectorAll('.node.sel').forEach(n=>n.classList.remove('sel'));
+  document.querySelectorAll('.sel-ring').forEach(n=>n.setAttribute('stroke','none'));
+  edgeEls.forEach(l=>l.classList.remove('hl'));
+  document.querySelectorAll('#tbl-body tr').forEach(tr=>tr.classList.toggle('row-sel', +tr.dataset.idx===selected));
+  const card = document.getElementById('detail-card'), empty = document.getElementById('detail-empty');
+  if (selected == null) { card.hidden = true; empty.hidden = false; return; }
+  const c = byIdx[selected];
+  empty.hidden = true; card.hidden = false;
+  document.getElementById('d-title').innerHTML = `<span class="fac-chip f-${c.faction}"></span>Castle #${c.index}`;
+  document.getElementById('d-flags').innerHTML = c.flags.length
+    ? `<span style="color:var(--attack)">⚔ ${c.flags.join(' · ')}</span>` : '<span class="muted">no flags</span>';
+  const kv = document.getElementById('d-kv');
+  kv.innerHTML = '';
+  const rows = [
+    ['Faction', c.faction],
+    ['Owner', c.account],
+    ['Atlas block', `(${c.block_x}, ${c.block_y})`],
+    ['Relative strength', c.relative_strength.toFixed(3)],
+    ['Commanders', c.commanders],
+    ['Captured', fmtTime(c.captured)],
+  ];
+  for (const [k,v] of rows) {
+    const dt=document.createElement('dt'); dt.textContent=k;
+    const dd=document.createElement('dd'); dd.textContent=v;
+    kv.append(dt,dd);
+  }
+  const adj = document.getElementById('d-adj'); adj.innerHTML='';
+  for (const a of c.adjacent_castle_indices) {
+    const o = byIdx[a]; if (!o) continue;
+    const b = document.createElement('button');
+    b.className='adj-btn';
+    b.innerHTML = `<span class="fac-chip f-${o.faction}"></span>#${a}`;
+    b.title = `${o.faction} · ${o.account} · str ${o.relative_strength.toFixed(2)}`;
+    b.addEventListener('click', ()=>{ select(a); renderTable(); });
+    adj.appendChild(b);
+  }
+  const g = nodeEls[selected]; if (!g) return;
+  g.classList.add('sel');
+  g.querySelector('.sel-ring').setAttribute('stroke', getVar('--poe-gold'));
+  edgeEls.forEach(l => { if (+l.dataset.a===selected || +l.dataset.b===selected) l.classList.add('hl'); });
+}
+
+/* ---------- filters ---------- */
+const facChecks = [...document.querySelectorAll('input[data-fac]')];
+const onlyAttack = document.getElementById('only-attack');
+const onlyEdges = document.getElementById('only-edges');
+const searchBox = document.getElementById('search');
+
+function visible(c){
+  const facOn = facChecks.some(ch => ch.dataset.fac===c.faction && ch.checked);
+  if (!facOn) return false;
+  if (onlyAttack.checked && !c.flags.includes('UnderAttack')) return false;
+  const q = searchBox.value.trim().toLowerCase();
+  if (q && !c.account.toLowerCase().includes(q)) return false;
+  return true;
+}
+function applyFilters(){
+  for (const c of CASTLES) nodeEls[c.index].classList.toggle('dim', !visible(c));
+  edgeEls.forEach(l => {
+    const show = onlyEdges.checked && visible(byIdx[+l.dataset.a]) && visible(byIdx[+l.dataset.b]);
+    l.style.display = show ? '' : 'none';
+  });
+  renderTable();
+}
+facChecks.forEach(ch => ch.addEventListener('change', applyFilters));
+onlyAttack.addEventListener('change', applyFilters);
+onlyEdges.addEventListener('change', applyFilters);
+searchBox.addEventListener('input', applyFilters);
+
+/* ---------- table ---------- */
+function renderTable(){
+  if (!CASTLES.length) return;
+  const rows = CASTLES.filter(visible).sort((a,b)=>{
+    let va=a[sortKey], vb=b[sortKey];
+    if (sortKey==='flags'){ va=a.flags.length; vb=b.flags.length; }
+    if (typeof va==='string') return sortDir*va.localeCompare(vb);
+    return sortDir*(va-vb);
+  });
+  document.getElementById('tbl-count').textContent = `${rows.length} of ${CASTLES.length} shown`;
+  document.querySelectorAll('#tbl th .sort-ind').forEach(s=>s.textContent='');
+  const th = document.querySelector(`#tbl th[data-k="${sortKey}"] .sort-ind`);
+  if (th) th.textContent = sortDir<0?' ▾':' ▴';
+  const tb = document.getElementById('tbl-body'); tb.innerHTML='';
+  for (const c of rows) {
+    const tr = document.createElement('tr');
+    tr.dataset.idx = c.index;
+    if (c.index===selected) tr.classList.add('row-sel');
+    tr.innerHTML =
+      `<td class="stat-num">#${c.index}</td>`+
+      `<td class="stat-num">(${c.block_x}, ${c.block_y})</td>`+
+      `<td><span class="fac-chip f-${c.faction}"></span>${c.faction}</td>`+
+      `<td>${c.account}</td>`+
+      `<td class="stat-num">${c.relative_strength.toFixed(2)}</td>`+
+      `<td class="stat-num">${c.commanders}</td>`+
+      `<td class="stat-num">${fmtTime(c.captured)}</td>`+
+      `<td>${c.flags.length?`<span style="color:var(--attack)">⚔ ${c.flags.join(', ')}</span>`:''}</td>`;
+    tr.addEventListener('click', ()=>{ select(c.index); });
+    tb.appendChild(tr);
+  }
+}
+document.querySelectorAll('#tbl th[data-k]').forEach(th => th.addEventListener('click', ()=>{
+  const k = th.dataset.k;
+  if (sortKey===k) sortDir=-sortDir; else { sortKey=k; sortDir = (k==='account'||k==='faction'||k==='captured')?1:-1; }
+  renderTable();
+}));
+
+document.getElementById('refresh').addEventListener('click', () => { if (!EMBEDDED) load(true); });
+if (tg && tg.MainButton && !EMBEDDED) tg.MainButton.show();
+
+load(false);
+if (!EMBEDDED) setInterval(() => load(false), 60000);
+</script>
+</body>
+</html>
